@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Atomic Drop Merge: Perfect Merges</title>
+    <style>
+        body { margin: 0; background: #050505; color: #00ffcc; font-family: sans-serif; overflow: hidden; }
+        #ui { position: absolute; top: 10px; left: 10px; pointer-events: none; z-index: 10; background: rgba(0,0,0,0.8); padding: 15px; border-radius: 10px; border: 1px solid #333; }
+        .next-box { position: absolute; top: 10px; right: 10px; text-align: center; background: rgba(0,0,0,0.8); padding: 10px; border-radius: 10px; border: 1px solid #333; }
+        .preview-circ { width: 30px; height: 30px; border-radius: 50%; margin: 5px auto; border: 1px solid white; }
+        .btn-container { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; z-index: 20; }
+        button { padding: 12px 20px; font-size: 16px; cursor: pointer; background: #222; color: #00ffcc; border: 2px solid #00ffcc; border-radius: 5px; font-weight: bold; transition: 0.2s; }
+        button:hover { background: #00ffcc; color: #000; }
+        canvas { display: block; }
+        .zubi-val { color: #ffcc00; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div id="ui">
+    HIGHEST ATOMIC SCALE: <br><span id="score" class="zubi-val">1</span><br>
+    OBJECT: <span id="lvlName">Atom</span>
+</div>
+
+<div class="next-box">
+    NEXT<br>
+    <div id="p-circ" class="preview-circ"></div>
+    <span id="p-name" style="font-size: 12px;">Atom</span>
+</div>
+
+<div class="btn-container">
+    <button onclick="toggleZoom()">ZOOM VIEW</button>
+    <button onclick="resetGame()">STOP (40)</button>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const lvlEl = document.getElementById('lvlName');
+const pCirc = document.getElementById('p-circ');
+const pName = document.getElementById('p-name');
+
+let width, height;
+function resize() {
+    width = window.innerWidth;
+    height = window.innerHeight;
+    canvas.width = width;
+    canvas.height = height;
+}
+window.addEventListener('resize', resize);
+resize();
+
+const scaleItems = [
+    { n: 1, name: "Atom", color: "#ffffff", r: 20 },
+    { n: 1000, name: "Protein (I)", color: "#00ff00", r: 30 },
+    { n: 1000000, name: "Hair", color: "#aaaaaa", r: 40 },
+    { n: 100000000, name: "Marble", color: "#0066ff", r: 52 },
+    { n: 750000000, name: "Apple", color: "#ff0044", r: 65 },
+    { n: 3000000000, name: "Pizza", color: "#ffcc00", r: 80 },
+    { n: 400000000, name: "Block", color: "#ff9900", r: 100 },
+    { n: 17000000000, name: "Human", color: "#33ff77", r: 130 },
+    { n: 80000000000000, name: "City", color: "#66ccff", r: 170 },
+    { n: 127420000000000000, name: "Earth", color: "#22ff22", r: 230 }
+];
+
+let items = [];
+let nextIdx = 0;
+let highestN = 1;
+let worldScale = 1;
+let isZoomedOut = false;
+
+function toggleZoom() { isZoomedOut = !isZoomedOut; }
+function resetGame() { items = []; highestN = 1; updateUI(); }
+
+function updateUI() {
+    const next = scaleItems[nextIdx];
+    pCirc.style.backgroundColor = next.color;
+    pName.innerText = next.name;
+    scoreEl.innerText = highestN.toLocaleString();
+    const currentItem = scaleItems.find(item => item.n === highestN);
+    lvlEl.innerText = currentItem ? currentItem.name : "Atom";
+}
+
+canvas.onclick = (e) => {
+    const dropX = e.clientX / worldScale;
+    const item = scaleItems[nextIdx];
+    items.push({
+        x: dropX,
+        y: 80 / worldScale,
+        vx: 0, vy: 0, level: nextIdx, ...item,
+        isMerging: false
+    });
+    nextIdx = Math.floor(Math.random() * 3);
+    updateUI();
+};
+
+function update() {
+    ctx.clearRect(0, 0, width, height);
+    
+    let targetScale = isZoomedOut ? 0.3 : 1.0;
+    worldScale += (targetScale - worldScale) * 0.1;
+
+    ctx.save();
+    ctx.scale(worldScale, worldScale);
+
+    const floorY = height / worldScale - 60;
+    const wallW = width / worldScale;
+
+    // Draw Floor
+    ctx.strokeStyle = "#444";
+    ctx.lineWidth = 10;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(20, floorY + 5);
+    ctx.lineTo(wallW - 20, floorY + 5);
+    ctx.stroke();
+
+    for (let i = items.length - 1; i >= 0; i--) {
+        let a = items[i];
+        if (a.isMerging) continue;
+
+        a.vy += 0.6; // Gravity
+        a.y += a.vy;
+        a.x += a.vx;
+        a.vx *= 0.97; // Friction
+
+        // Floor/Walls
+        if (a.x + a.r > wallW) { a.x = wallW - a.r; a.vx *= -0.4; }
+        if (a.x - a.r < 0) { a.x = a.r; a.vx *= -0.4; }
+        if (a.y + a.r > floorY) { a.y = floorY - a.r; a.vy *= -0.2; a.vx *= 0.9; }
+
+        for (let j = i - 1; j >= 0; j--) {
+            let b = items[j];
+            if (b.isMerging) continue;
+
+            let dx = b.x - a.x;
+            let dy = b.y - a.y;
+            let dist = Math.sqrt(dx*dx + dy*dy);
+            let minGap = a.r + b.r;
+
+            if (dist < minGap) {
+                // Check for Merge
+                if (a.level === b.level && a.level < scaleItems.length - 1) {
+                    a.isMerging = true;
+                    b.isMerging = true;
+                    
+                    const newLvl = a.level + 1;
+                    const mergedItem = {
+                        ...scaleItems[newLvl], level: newLvl,
+                        x: (a.x + b.x) / 2, y: (a.y + b.y) / 2,
+                        vx: 0, vy: -2, isMerging: false
+                    };
+                    
+                    setTimeout(() => {
+                        items = items.filter(item => !item.isMerging);
+                        items.push(mergedItem);
+                        if (mergedItem.n > highestN) highestN = mergedItem.n;
+                        updateUI();
+                    }, 50); 
+                    return;
+                }
+                
+                // Physics repulsion
+                let angle = Math.atan2(dy, dx);
+                let overlap = minGap - dist;
+                let force = 0.5;
+                a.x -= Math.cos(angle) * overlap * force;
+                a.y -= Math.sin(angle) * overlap * force;
+                b.x += Math.cos(angle) * overlap * force;
+                b.y += Math.sin(angle) * overlap * force;
+            }
+        }
+
+        // Render
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, a.r, 0, Math.PI*2);
+        ctx.fillStyle = a.color;
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = a.color;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = "rgba(255,255,255,0.8)";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.fillStyle = (a.color === "#ffffff" || a.color === "#aaaaaa") ? "black" : "white";
+        ctx.font = `bold ${a.r/2.8}px Arial`;
+        ctx.textAlign = "center";
+        ctx.fillText(a.name, a.x, a.y + a.r/8);
+    }
+    ctx.restore();
+    requestAnimationFrame(update);
+}
+
+updateUI();
+update();
+</script>
+</body>
+</html>
